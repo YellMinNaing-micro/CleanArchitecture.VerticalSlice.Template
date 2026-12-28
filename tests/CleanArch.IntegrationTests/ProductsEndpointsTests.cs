@@ -46,6 +46,32 @@ public class ProductsEndpointsTests : IClassFixture<CustomWebApplicationFactory>
     }
 
     [Fact]
+    public async Task GetProduct_WithNonNumericId_ShouldReturnFieldError()
+    {
+        var response = await _client.GetAsync("/api/products/invalid");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var result = await response.Content.ReadFromJsonAsync<ApiResult>();
+        result!.Success.Should().BeFalse();
+        result.Message.EN.Should().Be("One or more validation errors occurred.");
+        result.Message.MM.Should().NotBeNullOrWhiteSpace();
+        result.Errors!["id"].Should().ContainSingle().Which.Should().Contain("invalid");
+    }
+
+    [Fact]
+    public async Task CreateProduct_WithMalformedJson_ShouldReturnJsonValidationError()
+    {
+        using var body = new StringContent("{", System.Text.Encoding.UTF8, "application/json");
+
+        var response = await _client.PostAsync("/api/products", body);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var result = await response.Content.ReadFromJsonAsync<ApiResult>();
+        result!.Success.Should().BeFalse();
+        result.Errors!["$"].Should().NotBeEmpty();
+    }
+
+    [Fact]
     public async Task HealthEndpoint_ShouldReturnHealthy()
     {
         var response = await _client.GetAsync("/health");
