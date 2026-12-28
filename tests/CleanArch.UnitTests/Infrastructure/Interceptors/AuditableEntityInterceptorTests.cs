@@ -39,6 +39,47 @@ public class AuditableEntityInterceptorTests : IDisposable
     }
 
     [Fact]
+    public void SavingChanges_ShouldProtectCreationFieldsAndAuditOnlyChangedProducts()
+    {
+        var user = Substitute.For<IUser>();
+        user.Id.Returns("creator");
+        var clock = Substitute.For<TimeProvider>();
+        var created = new DateTimeOffset(2025, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        clock.GetUtcNow().Returns(created);
+        using var context = CreateDbContext(user, clock);
+        var updated = new Product { Name = "Mouse", Price = 20m };
+        var unchanged = new Product { Name = "Keyboard", Price = 40m };
+        context.Products.AddRange(updated, unchanged);
+        context.SaveChanges();
+
+        user.Id.Returns("editor");
+        clock.GetUtcNow().Returns(created.AddDays(1));
+        updated.Price = 25m;
+        updated.Created = DateTime.MinValue;
+        updated.CreatedBy = "spoofed";
+        context.SaveChanges();
+
+        var saved = context.Products.AsNoTracking().Single(p => p.Id == updated.Id);
+        saved.Created.Should().Be(created.UtcDateTime);
+        saved.CreatedBy.Should().Be("creator");
+        saved.LastModified.Should().Be(created.AddDays(1).UtcDateTime);
+        saved.LastModifiedBy.Should().Be("editor");
+        unchanged.LastModified.Should().Be(created.UtcDateTime);
+        unchanged.LastModifiedBy.Should().Be("creator");
+    }
+
+    [Fact]
+    public void UpdateEntities_WithoutContext_ShouldSkipAuditLookup()
+    {
+        var user = Substitute.For<IUser>();
+        var interceptor = new AuditableEntityInterceptor(user);
+
+        interceptor.UpdateEntities(null);
+
+        _ = user.DidNotReceive().Id;
+    }
+
+    [Fact]
     public async Task SavingChangesAsync_WhenEntityAdded_ShouldPopulateAuditTimestampsAndUser()
     {
         // Arrange
